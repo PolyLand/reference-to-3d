@@ -1,0 +1,4 @@
+interface:
+  display_name: "参考资料三维建模"
+  short_description: "从照片或图纸建立可编辑模型，用同机位灰模定位并复验造型差异"
+  default_prompt: "用 $reference-to-3d 根据这些参考资料建立可编辑的 Blender 模型，用同机位灰模检查轮廓、厚度和连接处。"
