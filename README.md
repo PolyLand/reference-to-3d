@@ -50,3 +50,7 @@ python -m unittest discover -s tests -v
 - `project-snapshot` 保存原项目版，含四个工具脚本。
 - `installed-snapshot` 保存本机安装版，新增图纸边线测量、线稿与法线渲染等功能。
 - `main` 以安装版为基础，提供项目外的测试与用法说明。可用 `git diff project-snapshot installed-snapshot -- skills` 查看两版差异。
+
+## 许可证
+
+本仓库采用 [MIT 许可证](LICENSE)。使用、修改或分发本仓库内容时，请保留版权声明和许可声明。
