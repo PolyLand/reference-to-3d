@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.blend
+*.blend[0-9]*
+*.blend@
+/check/
+.DS_Store
+Thumbs.db
