@@ -1,4 +1,4 @@
-"""Render neutral RGBA inspections of evaluated Blender geometry and save a reusable camera setup."""
+"""Render clay, visible linework, or a controlled normals comparison with reusable Blender cameras."""
 import argparse
 import json
 import math
@@ -16,6 +16,11 @@ FRONTS = {"-Y": (0, -1, 0), "+Y": (0, 1, 0), "+X": (1, 0, 0), "-X": (-1, 0, 0)}
 SURFACES = {"MESH", "CURVE", "SURFACE", "META", "FONT"}
 OPTICS = ("type", "lens", "sensor_fit", "sensor_width", "sensor_height",
           "shift_x", "shift_y", "ortho_scale", "clip_start", "clip_end")
+
+
+def shader_node(tree, kind):
+    # Default node names can be translated by Blender's interface language.
+    return next(node for node in tree.nodes if node.type == kind)
 
 
 def scope_members(args, scene):
@@ -186,8 +191,9 @@ def studio(pieces, plan, samples):
     scene.render.image_settings.color_mode = "RGBA"
     world = bpy.data.worlds.new("Clay studio world")
     world.use_nodes = True
-    world.node_tree.nodes.get("Background").inputs["Strength"].default_value = .34
-    world.node_tree.nodes.get("Background").inputs["Color"].default_value = (.75, .75, .75, 1)
+    background = shader_node(world.node_tree, "BACKGROUND")
+    background.inputs["Strength"].default_value = .34
+    background.inputs["Color"].default_value = (.75, .75, .75, 1)
     scene.world = world
 
     def link(label, data):
@@ -218,20 +224,54 @@ def studio(pieces, plan, samples):
     return scene, camera, lamps
 
 
-def run(args):
-    source = bpy.context.scene
-    if args.frame is not None:
-        whole = math.floor(args.frame)
-        source.frame_set(whole, subframe=args.frame - whole)
-    mat = bpy.data.materials.new("Inspection neutral")
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = (.32, .32, .32, 1)
-    bsdf.inputs["Roughness"].default_value = .55
-    pieces, points = snapshots(scope_members(args, source), mat)
-    plan = camera_plan(args, source, points)
-    scene, camera, lamps = studio(pieces, plan, args.samples)
-    args.out.mkdir(parents=True, exist_ok=True)
+def visible_linework(scene, material, crease_degrees):
+    scene.render.film_transparent = False
+    scene.view_settings.view_transform = "Standard"
+    scene.render.dither_intensity = 0
+    scene.cycles.use_denoising = False
+    background = shader_node(scene.world.node_tree, "BACKGROUND")
+    background.inputs["Color"].default_value = (1, 1, 1, 1)
+    background.inputs["Strength"].default_value = 1
+    tree = material.node_tree
+    emission = tree.nodes.new("ShaderNodeEmission")
+    emission.inputs["Color"].default_value = (1, 1, 1, 1)
+    tree.links.new(emission.outputs[0], shader_node(tree, "OUTPUT_MATERIAL").inputs["Surface"])
+    scene.render.use_freestyle = True
+    freestyle = scene.view_layers[0].freestyle_settings
+    freestyle.crease_angle = math.radians(crease_degrees)
+    lines = freestyle.linesets[0] if freestyle.linesets else freestyle.linesets.new("Visible edges")
+    if not lines.linestyle:
+        lines.linestyle = bpy.data.linestyles.new("Inspection ink")
+    lines.select_by_visibility = True
+    lines.visibility = "VISIBLE"
+    lines.select_by_edge_types = True
+    for edge in ("silhouette", "border", "crease", "contour", "external_contour"):
+        setattr(lines, "select_" + edge, True)
+    lines.linestyle.color = (0, 0, 0)
+    lines.linestyle.thickness = 1
+    scene.render.line_thickness_mode = "ABSOLUTE"
+    scene.render.line_thickness = 1
+
+
+def strip_lighting(scene, shader, key, radius):
+    shader.inputs["Roughness"].default_value = .2
+    shader_node(scene.world.node_tree, "BACKGROUND").inputs["Strength"].default_value = .16
+    key.shape = "RECTANGLE"
+    key.size, key.size_y = .27 * radius, 3.1 * radius
+    # Both passes take the same number of samples at every pixel, including the silhouette.
+    scene.cycles.use_adaptive_sampling = False
+
+
+def flat_snapshots(pieces):
+    for mesh in {mesh for mesh, transform in pieces}:
+        custom = mesh.attributes.get("custom_normal")
+        if custom is not None:
+            mesh.attributes.remove(custom)
+        mesh.polygons.foreach_set("use_smooth", np.zeros(len(mesh.polygons), dtype=bool))
+        mesh.update()
+
+
+def render_views(scene, camera, lamps, plan, out, suffix):
     centre = Vector(plan["stage"]["centre"])
     for view in plan["views"]:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", view["name"]):
@@ -245,10 +285,40 @@ def run(args):
         for lamp, offset in lamps:
             lamp.location = centre + rotation @ offset
             lamp.rotation_euler = (centre - lamp.location).to_track_quat("-Z", "Y").to_euler()
-        scene.render.filepath = str(args.out.resolve() / (view["name"] + ".png"))
+        scene.render.filepath = str(out.resolve() / (view["name"] + suffix + ".png"))
         bpy.ops.render.render(scene=scene.name, write_still=True)
+
+
+def run(args):
+    source = bpy.context.scene
+    if args.frame is not None:
+        whole = math.floor(args.frame)
+        source.frame_set(whole, subframe=args.frame - whole)
+    mat = bpy.data.materials.new("Inspection neutral")
+    mat.use_nodes = True
+    bsdf = shader_node(mat.node_tree, "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (.32, .32, .32, 1)
+    bsdf.inputs["Roughness"].default_value = .55
+    pieces, points = snapshots(scope_members(args, source), mat)
+    plan = camera_plan(args, source, points)
+    scene, camera, lamps = studio(pieces, plan, args.samples)
+    args.out.mkdir(parents=True, exist_ok=True)
+    suffix = ""
+    if args.mode == "lines":
+        visible_linework(scene, mat, args.crease_angle)
+        suffix = "-lines"
+    elif args.mode == "normals":
+        strip_lighting(scene, bsdf, lamps[0][0].data, plan["stage"]["radius"])
+        suffix = "-native"
+    render_views(scene, camera, lamps, plan, args.out, suffix)
+    if args.mode == "normals":
+        flat_snapshots(pieces)
+        render_views(scene, camera, lamps, plan, args.out, "-flat")
     manifest = dict(format_version=1, source_file=bpy.data.filepath, source_frame=source.frame_current + source.frame_subframe,
-                    scope=args.root or args.collection or "visible scene", surface_instances=len(pieces), samples=args.samples, **plan)
+                    scope=args.root or args.collection or "visible scene", surface_instances=len(pieces),
+                    mode=args.mode, samples=args.samples, **plan)
+    if args.mode == "lines":
+        manifest["crease_angle_degrees"] = args.crease_angle
     (args.out / "cameras.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -266,8 +336,15 @@ if __name__ == "__main__":
     cli.add_argument("--size", type=dimensions, help="Inspection width and height, e.g. 960x800")
     cli.add_argument("--frame", type=float)
     cli.add_argument("--samples", type=int, default=16)
+    cli.add_argument("--mode", choices=("clay", "lines", "normals"), default="clay",
+                     help="Neutral clay, visible Freestyle edges, or paired native and flat shading under a strip light")
+    cli.add_argument("--crease-angle", type=float, help="Freestyle crease angle in degrees, for --mode lines (default 135)")
     cli.add_argument("--out", type=Path, required=True)
     args = cli.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     if args.samples < 1:
         cli.error("samples must be positive")
+    if args.crease_angle is not None and (args.mode != "lines" or not 0 <= args.crease_angle <= 180):
+        cli.error("--crease-angle requires --mode lines and a value in [0, 180]")
+    if args.mode == "lines" and args.crease_angle is None:
+        args.crease_angle = 135.0
     run(args)

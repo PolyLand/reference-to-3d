@@ -22,7 +22,7 @@ def segments(points, closed):
     return p[:-1][valid], delta[valid], length[valid]
 
 
-def directed(source, target, step):
+def sample_by_length(source, step):
     starts, vectors, lengths = source
     ends = np.cumsum(lengths)
     total = ends[-1]
@@ -33,7 +33,12 @@ def directed(source, target, step):
     at = (np.arange(count) + .5) * total / count
     idx = np.searchsorted(ends, at)
     t = (at - (ends - lengths)[idx]) / lengths[idx]
-    sample = starts[idx] + t[:, None] * vectors[idx]
+    return starts[idx] + t[:, None] * vectors[idx]
+
+
+def directed(source, target, step):
+    sample = sample_by_length(source, step)
+    count = len(sample)
     origin, direction, size = target
     dists = np.empty(count)
     chunk = max(1, min(1024, 120_000 // len(size)))
