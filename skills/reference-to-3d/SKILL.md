@@ -27,6 +27,9 @@ description: 根据照片、图纸、转台或装配资料，用 Blender 建立�
 |遇到的工作|使用的说明或工具|
 |---|---|
 |多视角定标、参考图彼此冲突、单图起稿、单体或装配建模|[参考资料与几何](references/geometry.md)|
+|同一刚性物体的环视实拍，或已有透视相机与跨视角同名点|[可选的转台定标与尺寸估计](references/turntable.md)|
+|多道独立截面、拱板与折边、随壳体调整的刚性附件|[分段构面、安装坐标与贴合检查](references/section-fittings.md)|
+|返修后核实哪些地方改善、哪些退步，或交给别人复核|[缺陷记录与独立复核](references/revision-check.md)|
 |复用 Blender 机位、比较蒙版，用留出的实拍区分机位与造型偏差|[复拍与差异工具](references/inspection.md)|
 |按拼装图校正姿态或零件，量可见线段的偏差，判断弧面上的条带来自哪里|[说明书线稿、胶板工法与曲面诊断](references/drawings-and-normals.md)|
 |局部弧度、重复件、搭接或暗带有争议，用已知错例检验测量方法|[用整段曲线、可见网格和移光对照辨认细节](references/detail-evidence.md)|
